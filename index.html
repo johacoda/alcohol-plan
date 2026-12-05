@@ -719,7 +719,11 @@ function render(){
 
 /* ---------- drinks editor (setup and "My drinks") ---------- */
 var ed=[];
-function edHTML(){
+/* A drink row with nothing chosen yet. */
+function blankDrink(){return {cat:'',size:0,ml:null,pct:'',name:''};}
+/* options.addInNav: the add button sits in the step nav (set-up), not under the drinks.
+   options.askCounts: ask how many of each in a normal week (pako.health set-up). */
+function edHTML(options){
   var h='';
   ed.forEach(function(d,i){
     var c=d.cat?CATS[d.cat]:null;
@@ -737,14 +741,14 @@ function edHTML(){
         '<input type="text" maxlength="40" data-f="name" placeholder="'+esc(c.ph)+'" value="'+esc(d.name)+'"></label>'+
         '<label class="field"><span>Alcohol %</span><input type="number" inputmode="decimal" min="0.1" max="96" step="0.1" data-f="pct" value="'+esc(d.pct)+'">'+
         '</label>';
-      if(edCounts)h+='<div class="field"><span id="pw'+i+'">How many '+esc(pl(dNoun(d)))+' in a normal week?</span><div class="stepper">'+
+      if(options.askCounts)h+='<div class="field"><span id="pw'+i+'">How many '+esc(pl(dNoun(d)))+' in a normal week?</span><div class="stepper">'+
         '<button type="button" class="ghost" data-act="dec" aria-label="One less">\u2212</button>'+
         '<input type="number" inputmode="numeric" min="0" max="300" step="1" data-f="perWeek" aria-labelledby="pw'+i+'" value="'+esc(d.perWeek||0)+'">'+
         '<button type="button" class="ghost" data-act="inc" aria-label="One more">+</button></div></div>';
     }
     h+='</div>';
   });
-  if(ed.length<MAX_MINE&&!edAddInNav)h+='<button type="button" class="ghost" data-act="add">'+ic('add')+(ed.length?'Add another drink':'Add a drink')+'</button>';
+  if(ed.length<MAX_MINE&&!options.addInNav)h+='<button type="button" class="ghost" data-act="add">'+edAddLabel()+'</button>';
   return h;
 }
 function edValid(){
@@ -757,19 +761,20 @@ function edValid(){
   }
   return '';
 }
+/* Set once the person changes anything in the editor. */
 var edTouched=false;
-/* In set-up the add button sits in the step nav, beside Next. */
-var edAddInNav=false;
-/* pako.health set-up asks how many of each drink in a normal week; the plan starts from that. */
-var edCounts=false;
 function edAddLabel(){return ic('add')+(ed.length?'Add another drink':'Add a drink');}
-function bindEd(box,onChange){
-  function draw(){box.innerHTML=edHTML();if(onChange)onChange();}
+/* Draws the editor for ed into options.box and keeps ed in step with it.
+   options.onChange runs after every change, and after the first draw.
+   addInNav and askCounts are edHTML's. Returns the function that redraws it. */
+function bindEd(options){
+  var box=options.box,onChange=options.onChange;
+  function draw(){box.innerHTML=edHTML(options);if(onChange)onChange();}
   box.onclick=function(e){
     var b=e.target.closest('button');if(!b)return;
     var card=b.closest('[data-i]'),i=card?+card.dataset.i:-1,act=b.dataset.act,pills=b.closest('.pills');
     edTouched=true;
-    if(act==='add'){ed.push({cat:'',size:0,ml:null,pct:'',name:''});draw();return;}
+    if(act==='add'){ed.push(blankDrink());draw();return;}
     if(act==='del'){ed.splice(i,1);draw();return;}
     if(act==='inc'||act==='dec'){var dd=ed[i];dd.perWeek=Math.max(0,(+dd.perWeek||0)+(act==='inc'?1:-1));
       card.querySelector('[data-f=perWeek]').value=dd.perWeek;if(onChange)onChange();return;}
@@ -792,7 +797,7 @@ function drinksScreenHTML(){
     '<div class="row" style="margin-top:6px"><button id="edSave">Save my drinks</button><button class="ghost" id="edCancel">Cancel</button></div>';
 }
 function bindDrinksScreen(){
-  edAddInNav=false;edCounts=false;bindEd($('#ed'));
+  bindEd({box:$('#ed')});
   $('#edSave').onclick=function(){var err=edValid(),el=$('#edErr');
     if(err){el.textContent=err;el.classList.remove('hidden');return;}
     state.myDrinks=clone(ed);save();editingDrinks=false;render();window.scrollTo(0,0);toast('Your drinks are saved');};
@@ -875,12 +880,23 @@ function setupHTML(){
   return h;
 }
 function bindSetup(){
-  var hist=(state.settings&&state.settings.history)||'',ok=!!(state.settings&&state.settings.historyOk);
-  var morn=(state.settings&&state.settings.morning)||'';
-  var pre=!state.settings&&prefill(),weeksTouched=!!state.settings;
-  ed=state.myDrinks.length?clone(state.myDrinks):(pre&&pre.drinks.length?clone(pre.drinks):[{cat:'',size:0,ml:null,pct:'',name:''}]);
+  /* What set-up holds until "Start my plan" saves it: the two safety answers,
+     and on the doctor's copy the doctor's say-so after a yes. */
+  var existing=state.settings||{};
+  var hist=existing.history||'';     /* fits or seeing things on stopping: 'No', 'Yes' or 'I am not sure' */
+  var ok=!!existing.historyOk;       /* the doctor has checked a yes (doctor's copy only) */
+  var morn=existing.morning||'';     /* needs a drink in the morning: 'No' or 'Yes' */
+  var pre=!state.settings&&prefill();
+  /* For a self-starter, the number of weeks follows the amounts until they set it themselves. */
+  var weeksTouched=!!state.settings;
+  /* The screens, shown one at a time. at is the one on show, counted from 1. */
+  var steps=[].slice.call(document.querySelectorAll('.tp-step'));
+  var at=0;
+
+  ed=state.myDrinks.length?clone(state.myDrinks):(pre&&pre.drinks.length?clone(pre.drinks):[blankDrink()]);
   edTouched=false;
-  edAddInNav=true;edCounts=PUBLIC;
+
+  /* ---- the week the plan starts from ---- */
   function weekFromEd(){return ed.reduce(function(a,d){var u=dUnits(d);return a+(u>0?(+d.perWeek||0)*u:0);},0);}
   /* Check your drinking hands over the whole week's units but only the
      top three drinks, so those three can add up to less than the person
@@ -893,10 +909,17 @@ function bindSetup(){
     if(!edTouched&&fromDrinks<handedOverWeek)return handedOverWeek;
     return fromDrinks;
   }
-  var redraw=bindEd($('#ed'),function(){
+  function drinksChanged(){
     var w=startingWeek();
-    if(PUBLIC&&w>0&&$('#sStart')){$('#sStart').value=w;if(!weeksTouched)$('#sWeeks').value=weeksFor(w,PUBLIC_TARGET);}
-    if($('#preview'))preview();if(steps)tpSync();});
+    if(PUBLIC&&w>0){
+      $('#sStart').value=w;
+      if(!weeksTouched)$('#sWeeks').value=weeksFor(w,PUBLIC_TARGET);
+    }
+    preview();
+    tpSync();
+  }
+
+  /* ---- the plan's numbers ---- */
   function vals(){return {start:+$('#sStart').value,target:+$('#sTarget').value,weeks:Math.round(+$('#sWeeks').value),startDate:$('#sDate').value||today(),
     patientName:$('#sName').value.trim(),doctorName:$('#sDoc').value.trim(),doctorWa:normWa($('#sWa').value).d||'',emergency:$('#sEm').value.trim(),history:hist,historyOk:ok,morning:morn};}
   function valid(v){
@@ -906,6 +929,8 @@ function bindSetup(){
     if(!v.emergency)return 'Enter the emergency number for an ambulance.';
     return '';
   }
+  /* The plan table on the last screen. The emergency number is on an
+     earlier screen, so a missing one doesn't hide the table. */
   function preview(){
     var v=vals(),err=valid(v),el=$('#preview');
     if(err&&!v.emergency)err=valid(Object.assign({},v,{emergency:'-'}));
@@ -917,6 +942,7 @@ function bindSetup(){
     o.textContent=!$('#sWa').value.trim()?'Start with + and the country code.':
       n.ok?'Messages and calls will go to +'+n.d+'.':n.msg;
   }
+
   /*
    * The safety gate.
    *
@@ -946,21 +972,7 @@ function bindSetup(){
           : 'If you\'re not sure, treat it as a yes until a doctor tells you otherwise.')+
         '</p><p>You can still keep a diary of what you drink, and show it to your doctor.</p>'+
         '<button type="button" id="sDiary">Keep a diary instead</button></div>';
-      $('#sDiary').onclick=function(){
-        /* No plan, no daily amount, no taper. Just the drink diary and the
-           page a doctor can read. */
-        state.settings={start:0,target:0,weeks:0,startDate:today(),patientName:$('#sName').value.trim(),doctorName:'',
-          doctorWa:'',emergency:$('#sEm')?$('#sEm').value.trim():'',history:hist,historyOk:false,
-          morning:morn,diary:true};
-        /* Only drinks that were actually filled in. "Start my plan" runs
-           edValid() first, which rejects the blank row the editor always
-           keeps at the end; this path skipped that and then crashed trying
-           to name a drink with no kind. */
-        state.myDrinks=clone(ed).filter(function(d){return d&&d.cat&&CATS[d.cat];});
-        state.editing=false;save();stat('Tool finished');
-        try{sessionStorage.removeItem(PREFILL_KEY);}catch(e){}
-        tab='today';render();window.scrollTo(0,0);
-      };
+      $('#sDiary').onclick=startDiary;
     } else if(!PUBLIC&&(hist==='Yes'||hist==='I am not sure')){
       m.innerHTML='<div class="note" style="margin-top:12px"><p>'+(hist==='Yes'?'Don\'t cut down alone.':'Check before starting.')+
       ' Anyone who has had fits or seen things after stopping needs a health team watching them while they cut down.</p>'+
@@ -982,27 +994,34 @@ function bindSetup(){
     var g=$('#sGo');if(!g)return;
     g.disabled=!hist||!morn||(!PUBLIC&&hist!=='No'&&!ok);
   }
-  ['#sStart','#sTarget','#sWeeks'].forEach(function(id){$(id).addEventListener('input',preview);});
-  /* For a self-starter, the number of weeks follows the amounts until they set it themselves */
-  $('#sWeeks').addEventListener('input',function(){weeksTouched=true;});
-  if(PUBLIC)['#sStart','#sTarget'].forEach(function(id){$(id).addEventListener('input',function(){
-    if(weeksTouched)return;var w=weeksFor(+$('#sStart').value,+$('#sTarget').value);$('#sWeeks').value=w;preview();});});
-  $('#sWa').addEventListener('input',waOut);
-  $('#sHist').onclick=function(e){var b=e.target.closest('button');if(!b)return;hist=b.textContent;
-    Array.prototype.forEach.call(this.children,function(x){x.setAttribute('aria-pressed',x===b);});histMsg();tpSync();};
-  $('#sMorn').onclick=function(e){var b=e.target.closest('button');if(!b)return;morn=b.textContent;
-    Array.prototype.forEach.call(this.children,function(x){x.setAttribute('aria-pressed',x===b);});mornMsg();tpSync();};
-  $('#sGo').onclick=function(){
+  /* One answer from a row of buttons: the button's text, marked as pressed. */
+  function pickFrom(row,e){
+    var b=e.target.closest('button');if(!b)return null;
+    Array.prototype.forEach.call(row.children,function(x){x.setAttribute('aria-pressed',x===b);});
+    return b.textContent;
+  }
+
+  /* ---- the two ways out ---- */
+  /* No plan, no daily amount, no taper. Just the drink diary and the page a
+     doctor can read. */
+  function startDiary(){
+    state.settings={start:0,target:0,weeks:0,startDate:today(),patientName:$('#sName').value.trim(),doctorName:'',
+      doctorWa:'',emergency:$('#sEm')?$('#sEm').value.trim():'',history:hist,historyOk:false,
+      morning:morn,diary:true};
+    /* Only drinks that were actually filled in. "Start my plan" runs
+       edValid() first, which rejects the blank row the editor always
+       keeps at the end; this path skipped that and then crashed trying
+       to name a drink with no kind. */
+    state.myDrinks=clone(ed).filter(function(d){return d&&d.cat&&CATS[d.cat];});
+    state.editing=false;save();stat('Tool finished');
+    try{sessionStorage.removeItem(PREFILL_KEY);}catch(e){}
+    tab='today';render();window.scrollTo(0,0);
+  }
+  function startPlan(){
     var v=vals(),wa=normWa($('#sWa').value),err=valid(v)||edValid()||(wa.ok?'':wa.msg),el=$('#setupErr');
     if(err){
       el.textContent=err;el.classList.remove('hidden');
-      /* Send them to the screen the error is on. It used to throw every
-         collapsed section open instead, which told you something was wrong
-         but not where. */
-      if(/emergency/i.test(err))tpShow(stepOf('#sEm'));
-      else if(/drink|strength|size/i.test(err))tpShow(stepOf('#ed'));
-      else if(/\+|country code|whatsapp/i.test(err))tpShow(stepOf('#sWa'));
-      else tpShow(stepOf('#sStart'));
+      tpShow(screenWithError(err));
       return;
     }
     var fresh=!state.settings;
@@ -1010,69 +1029,93 @@ function bindSetup(){
     if(fresh)stat('Tool finished');
     try{sessionStorage.removeItem(PREFILL_KEY);}catch(e){}
     tab='today';render();window.scrollTo(0,0);
-  };
-  if($('#sCancel'))$('#sCancel').onclick=function(){state.editing=false;render();};
+  }
+  /* The screen an error is about, so Start can send them to it. It used to
+     throw every collapsed section open instead, which told you something
+     was wrong but not where. */
+  function screenWithError(err){
+    if(/emergency/i.test(err))return stepOf('#sEm');
+    if(/drink|strength|size/i.test(err))return stepOf('#ed');
+    if(/\+|country code|whatsapp/i.test(err))return stepOf('#sWa');
+    return stepOf('#sStart');
+  }
+
   /* ---- one screen at a time ------------------------------------------
-     Six screens. Three of them hold Next back until they have what the
-     plan cannot be built without: the safety question, the emergency
-     number, and the numbers themselves. The rest you can walk past. */
-  var steps=[].slice.call(document.querySelectorAll('.tp-step'))
-  var at=0
+     Three screens hold Next back until they have what the plan cannot be
+     built without: the safety questions, the emergency number, and the
+     drinks. The rest you can walk past. */
   /* Keyed off what is on the screen, not its number: the calculator screen
      only exists on a first run, so the numbers shift by one without it. */
   function stepOf(sel){
-    var el=document.querySelector(sel)
-    var sec=el&&el.closest('.tp-step')
-    return sec?+sec.dataset.step:1
+    var el=document.querySelector(sel);
+    var sec=el&&el.closest('.tp-step');
+    return sec?+sec.dataset.step:1;
   }
   function ready(n){
     if(n===stepOf('#sHist')){
-      if(!hist||!morn)return false
-      if(stopReason())return false      /* there is nowhere to go next */
-      return hist==='No'||ok
+      if(!hist||!morn)return false;
+      if(stopReason())return false;      /* there is nowhere to go next */
+      return hist==='No'||ok;
     }
-    if(n===stepOf('#sEm'))return !!$('#sEm').value.trim()
-    if(PUBLIC&&n===stepOf('#ed'))return weekFromEd()>0||+$('#sStart').value>0
-    return true
+    if(n===stepOf('#sEm'))return !!$('#sEm').value.trim();
+    if(PUBLIC&&n===stepOf('#ed'))return weekFromEd()>0||+$('#sStart').value>0;
+    return true;
   }
   function tpShow(n,moving){
-    at=Math.max(1,Math.min(steps.length,n))
-    steps.forEach(function(el){el.hidden=+el.dataset.step!==at})
-    $('#tpProgFill').style.width=(at/steps.length*100)+'%'
-    $('#tpProgBar').setAttribute('aria-valuetext','Step '+at+' of '+steps.length)
-    tpSync()
+    at=Math.max(1,Math.min(steps.length,n));
+    steps.forEach(function(el){el.hidden=+el.dataset.step!==at;});
+    $('#tpProgFill').style.width=(at/steps.length*100)+'%';
+    $('#tpProgBar').setAttribute('aria-valuetext','Step '+at+' of '+steps.length);
+    tpSync();
     if(moving){
-      $('#tpProg').scrollIntoView({block:'start'})
-      var f=steps[at-1].querySelector('input,button')
-      if(f&&f.type!=='button')f.focus({preventScroll:true})
+      $('#tpProg').scrollIntoView({block:'start'});
+      var f=steps[at-1].querySelector('input,button');
+      if(f&&f.type!=='button')f.focus({preventScroll:true});
     }
   }
-  function tpSync(){
-    var last=at===steps.length
-    $('#tpBack').hidden=at===1
-    var add=$('#tpAdd');add.hidden=at!==stepOf('#ed')||ed.length>=MAX_MINE;add.innerHTML=edAddLabel()
-    $('#tpNav').classList.toggle('has-back',at!==1)
-    $('#tpNext').hidden=last||!ready(at)
-    /* The name and doctor screens are optional on pako.health: Next reads Skip until something is typed. */
-    var opt=at===stepOf('#sName')?['#sName']:at===stepOf('#sDoc')?['#sDoc','#sWa']:null
-    var skip=PUBLIC&&opt&&!opt.some(function(q){return $(q).value.trim()})
-    $('#tpNext').textContent=skip?'Skip':'Next'
-    $('#sGo').hidden=!last
-    gate()
+  /* The name and doctor screens are optional on pako.health: Next reads
+     Skip until something is typed. */
+  function nextLabel(){
+    var fields=at===stepOf('#sName')?['#sName']:at===stepOf('#sDoc')?['#sDoc','#sWa']:null;
+    var skip=PUBLIC&&fields&&!fields.some(function(q){return $(q).value.trim();});
+    return skip?'Skip':'Next';
   }
-  $('#tpBack').onclick=function(){tpShow(at-1,true)}
-  $('#tpNext').onclick=function(){tpShow(at+1,true)}
-  $('#tpAdd').onclick=function(){ed.push({cat:'',size:0,ml:null,pct:'',name:''});edTouched=true;redraw()}
+  /* The buttons for the screen on show. Apart from tpShow, because an
+     answer can unlock Next without changing screen. */
+  function tpSync(){
+    var last=at===steps.length;
+    $('#tpBack').hidden=at===1;
+    var add=$('#tpAdd');add.hidden=at!==stepOf('#ed')||ed.length>=MAX_MINE;add.innerHTML=edAddLabel();
+    $('#tpNav').classList.toggle('has-back',at!==1);
+    $('#tpNext').hidden=last||!ready(at);
+    $('#tpNext').textContent=nextLabel();
+    $('#sGo').hidden=!last;
+    gate();
+  }
+
+  /* ---- wiring ---- */
+  var redraw=bindEd({box:$('#ed'),onChange:drinksChanged,addInNav:true,askCounts:PUBLIC});
+  ['#sStart','#sTarget','#sWeeks'].forEach(function(id){$(id).addEventListener('input',preview);});
+  $('#sWeeks').addEventListener('input',function(){weeksTouched=true;});
+  if(PUBLIC)['#sStart','#sTarget'].forEach(function(id){$(id).addEventListener('input',function(){
+    if(weeksTouched)return;var w=weeksFor(+$('#sStart').value,+$('#sTarget').value);$('#sWeeks').value=w;preview();});});
+  $('#sWa').addEventListener('input',waOut);
+  $('#sHist').onclick=function(e){var v=pickFrom(this,e);if(v===null)return;hist=v;histMsg();tpSync();};
+  $('#sMorn').onclick=function(e){var v=pickFrom(this,e);if(v===null)return;morn=v;mornMsg();tpSync();};
+  $('#sGo').onclick=startPlan;
+  if($('#sCancel'))$('#sCancel').onclick=function(){state.editing=false;render();};
+  $('#tpBack').onclick=function(){tpShow(at-1,true);};
+  $('#tpNext').onclick=function(){tpShow(at+1,true);};
+  $('#tpAdd').onclick=function(){ed.push(blankDrink());edTouched=true;redraw();};
   /* An answer can unlock Next without changing screen. The listeners sit
      on the setup screens, not on #app: #app outlives setup, so listeners
      there kept firing in the tracker (where #tpBack is gone) and piled up
      with each "Change the plan". */
   steps.forEach(function(screen){
-    screen.addEventListener('input',tpSync)
-    screen.addEventListener('change',tpSync)
-  })
-  $('#sHist').addEventListener('click',function(){setTimeout(tpSync,0)})
-  tpShow(1)
+    screen.addEventListener('input',tpSync);
+    screen.addEventListener('change',tpSync);
+  });
+  tpShow(1);
 
   preview();histMsg();mornMsg();waOut();
   var il=document.querySelector('.ios-line');if(il)il.onclick=function(e){if(e.target.closest('[data-sheet=ios]'))openSheet('ios');};
@@ -1501,7 +1544,7 @@ function bindMain(){
   var ld=$('#logDay');if(ld)ld.onclick=function(e){var b=e.target.closest('button');if(!b)return;logDay=b.dataset.d;render();};
   var mine=$('#mine');if(mine)mine.onclick=function(e){var b=e.target.closest('button[data-mine]');if(!b)return;
     var d=state.myDrinks[+b.dataset.mine],f=+b.dataset.f;addDrink(dLabel(d,f),d.ml*f,+d.pct);};
-  var em=$('#editMine');if(em)em.onclick=function(){ed=state.myDrinks.length?clone(state.myDrinks):[{cat:'',size:0,ml:null,pct:'',name:''}];editingDrinks=true;render();window.scrollTo(0,0);};
+  var em=$('#editMine');if(em)em.onclick=function(){ed=state.myDrinks.length?clone(state.myDrinks):[blankDrink()];editingDrinks=true;render();window.scrollTo(0,0);};
   var os=$('#overSend');if(os)os.addEventListener('click',function(){state.overCard=null;save();setTimeout(render,300);});
   var on=$('#overNo');if(on)on.onclick=function(){state.overCard=null;save();render();};
   bindOne();
