@@ -878,8 +878,19 @@ function bindSetup(){
   edTouched=false;
   edAddInNav=true;edCounts=PUBLIC;
   function weekFromEd(){return ed.reduce(function(a,d){var u=dUnits(d);return a+(u>0?(+d.perWeek||0)*u:0);},0);}
+  /* Check your drinking hands over the whole week's units but only the
+     top three drinks, so those three can add up to less than the person
+     really drinks. Keep the handed-over total until they change the drinks
+     here, or the plan would start below where they are. */
+  var drinksFromHandOver=!state.myDrinks.length&&!!pre&&pre.drinks.length>0;
+  var handedOverWeek=drinksFromHandOver&&pre.weekly>0?pre.weekly:0;
+  function startingWeek(){
+    var fromDrinks=Math.round(weekFromEd());
+    if(!edTouched&&fromDrinks<handedOverWeek)return handedOverWeek;
+    return fromDrinks;
+  }
   var redraw=bindEd($('#ed'),function(){
-    var w=Math.round(weekFromEd());
+    var w=startingWeek();
     if(PUBLIC&&w>0&&$('#sStart')){$('#sStart').value=w;if(!weeksTouched)$('#sWeeks').value=weeksFor(w,PUBLIC_TARGET);}
     if($('#preview'))preview();if(steps)tpSync();});
   function vals(){return {start:+$('#sStart').value,target:+$('#sTarget').value,weeks:Math.round(+$('#sWeeks').value),startDate:$('#sDate').value||today(),
@@ -949,7 +960,7 @@ function bindSetup(){
     } else if(!PUBLIC&&(hist==='Yes'||hist==='I am not sure')){
       m.innerHTML='<div class="note" style="margin-top:12px"><p>'+(hist==='Yes'?'Don\'t cut down alone.':'Check before starting.')+
       ' Anyone who has had fits or seen things after stopping needs a health team watching them while they cut down.</p>'+
-      '<label class="chk"><input type="checkbox" id="sOk"'+(ok?' checked':'')+'><spanI\'ve checked this patient and they can start</span></label></div>';
+      '<label class="chk"><input type="checkbox" id="sOk"'+(ok?' checked':'')+'><span>I\'ve checked this patient and they can start</span></label></div>';
       $('#sOk').onchange=function(){ok=this.checked;gate();};
     } else m.innerHTML='';
     gate();
@@ -1048,9 +1059,14 @@ function bindSetup(){
   $('#tpBack').onclick=function(){tpShow(at-1,true)}
   $('#tpNext').onclick=function(){tpShow(at+1,true)}
   $('#tpAdd').onclick=function(){ed.push({cat:'',size:0,ml:null,pct:'',name:''});edTouched=true;redraw()}
-  /* An answer can unlock Next without changing screen. */
-  document.querySelector('#app').addEventListener('input',tpSync)
-  document.querySelector('#app').addEventListener('change',tpSync)
+  /* An answer can unlock Next without changing screen. The listeners sit
+     on the setup screens, not on #app: #app outlives setup, so listeners
+     there kept firing in the tracker (where #tpBack is gone) and piled up
+     with each "Change the plan". */
+  steps.forEach(function(screen){
+    screen.addEventListener('input',tpSync)
+    screen.addEventListener('change',tpSync)
+  })
   $('#sHist').addEventListener('click',function(){setTimeout(tpSync,0)})
   tpShow(1)
 
@@ -1511,7 +1527,16 @@ function bindMain(){
 
 /* refresh at midnight so the day rolls over */
 var lastDay=today();
-setInterval(function(){if(today()!==lastDay){lastDay=today();draft=null;render();}},60000);
+var DAY_CHECK_MS=60000; /* once a minute is close enough to midnight */
+/* Set-up, changing the plan and My drinks are forms in progress. Redrawing
+   would throw away what has been typed, and none of them shows the date. */
+function formInProgress(){return !state.settings||!!state.editing||editingDrinks;}
+setInterval(function(){
+  if(today()===lastDay)return;
+  lastDay=today();draft=null;
+  if(formInProgress())return;
+  render();
+},DAY_CHECK_MS);
 render();
 })();
 </script>
