@@ -671,6 +671,13 @@ var tab='today', logDay='today', editingDrinks=false;
 function go(t){tab=t;render();window.scrollTo(0,0);}
 document.getElementById('nav').addEventListener('click',function(e){var b=e.target.closest('button');if(b)go(b.dataset.tab);});
 
+/* The tracker's tabs. Only the one on show is built, plus Summary: the print
+   stylesheet prints Summary whichever tab is on screen. */
+var TAB_CONTENT={today:todayHTML,check:checkHTML,plan:planHTML,progress:progressHTML,summary:summaryHTML};
+function tabHTML(name){
+  return '<div class="tab'+(tab===name?' on':'')+'" id="tab-'+name+'">'+TAB_CONTENT[name]()+'</div>';
+}
+
 function render(){
   var app=document.getElementById('app'),nav=document.getElementById('nav');
   var hero=document.getElementById('tp-hero');if(hero)hero.hidden=!!state.settings&&!needTerms()&&!viewTerms&&!state.editing;
@@ -703,11 +710,8 @@ function render(){
   var first=(state.settings.patientName||'').trim().split(/\s+/)[0];
   var html='<header class="row spread"><h1>'+(first?'Hi, '+esc(first):'My alcohol plan')+'</h1><button class="small ghost" id="startAgain">Start again</button></header>';
   if(!storageOK)html+='<div class="note">This phone isn\'t saving your record. Use the "For doctor" page often to keep a copy.</div>';
-  html+='<div class="tab'+(tab==='today'?' on':'')+'" id="tab-today">'+todayHTML()+'</div>';
-  html+='<div class="tab'+(tab==='check'?' on':'')+'" id="tab-check">'+checkHTML()+'</div>';
-  html+='<div class="tab'+(tab==='plan'?' on':'')+'" id="tab-plan">'+planHTML()+'</div>';
-  html+='<div class="tab'+(tab==='progress'?' on':'')+'" id="tab-progress">'+progressHTML()+'</div>';
-  html+='<div class="tab'+(tab==='summary'?' on':'')+'" id="tab-summary">'+summaryHTML()+'</div>';
+  html+=tabHTML(tab);
+  if(tab!=='summary')html+=tabHTML('summary');
   html+=warnPanel(0);
   app.innerHTML=html;
   bindMain();
