@@ -435,8 +435,11 @@ function inDrinks(u,d){
   var noun=dNoun(d),t=n===0&&u>0?'less than half a '+noun:n===0?'none':amount(n,noun);
   return t+(n===0&&u<=0?'':' of '+dWhat(d));
 }
+/* Units shown as large bottles of beer (600ml at 5%) and shots (35ml at 40%). */
+var BEER_BOTTLE_UNITS=unitsOf(600,5);
+var SHOT_UNITS=unitsOf(35,40);
 function equiv(u){
-  var b=Math.floor(u/3*2)/2,sh=Math.floor(u/1.4);
+  var b=Math.floor(u/BEER_BOTTLE_UNITS*2)/2,sh=Math.floor(u/SHOT_UNITS);
   return 'About '+fmt(b)+' large '+(b===1?'bottle':'bottles')+' of beer, or '+plural(sh,'shot')+' of spirits.';
 }
 
